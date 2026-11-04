@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cipher font</title>
+<style>
+body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; font: 18px/1.5 Georgia, serif; color: #222; background: #fff; }
+h1 { font-weight: 700; }
+label { display: block; margin: 1rem 0 .5rem; color: #666; font-size: 15px; }
+input[type=text] { font: inherit; padding: .2em .4em; width: 8em; }
+textarea { width: 100%; box-sizing: border-box; font-size: 26px; line-height: 1.4; padding: .6em; border: 1px solid #ccc; border-radius: 4px; min-height: 6em; color: #222; background: #fff; }
+#write { font-family: "Cipher Write", Georgia, serif; }
+#read { font-family: "Cipher Read", Georgia, serif; }
+button { font: inherit; font-size: 15px; padding: .3em .8em; margin-right: .5em; }
+small { color: #888; font-size: 14px; }
+canvas { display: none; }
+</style>
+<h1>Cipher font</h1>
+<p>Build a pair with <code>python tools/cipher.py --key "…"</code>, then give this page the fingerprint it printed.</p>
+<label>fingerprint <input type="text" id="fp" value="40af70"> <button onclick="load()">load fonts</button> <span id="status"></span></label>
+
+<label>write: type a message, it is drawn in cipher</label>
+<textarea id="write" spellcheck="false">Attack at dawn. Meet me at the old mill at 9.</textarea>
+<button onclick="savePng()">save as PNG</button> <small>a picture of the glyphs with no text underneath</small>
+
+<label>read: type what you see in a picture, it is drawn in plain</label>
+<textarea id="read" spellcheck="false">Oddols od ropf.</textarea>
+
+<p><small>The text in each box is unchanged by the font; only the drawing lies. Copying out of the write box copies your plaintext, which is why the PNG button exists.</small></p>
+<canvas id="c"></canvas>
+<script>
+async function load() {
+  const fp = document.getElementById('fp').value.trim();
+  const status = document.getElementById('status');
+  status.textContent = 'loading…';
+  try {
+    for (const side of ['Write', 'Read']) {
+      const f = new FontFace('Cipher ' + side, `url(../build/${fp}/Cipher${fp}-${side}.woff2)`);
+      await f.load();
+      document.fonts.add(f);
+    }
+    status.textContent = 'ok';
+  } catch (e) {
+    status.textContent = 'no fonts for ' + fp + ' in build/ (build them first)';
+  }
+}
+async function savePng() {
+  await document.fonts.ready;
+  const text = document.getElementById('write').value;
+  const lines = text.split('\n');
+  const size = 40, pad = 30, lh = size * 1.4;
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  ctx.font = `${size}px "Cipher Write"`;
+  const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2;
+  c.width = Math.ceil(w * 2); c.height = Math.ceil((lines.length * lh + pad * 2) * 2);
+  ctx.scale(2, 2);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#222'; ctx.font = `${size}px "Cipher Write"`; ctx.textBaseline = 'top';
+  lines.forEach((l, i) => ctx.fillText(l, pad, pad + i * lh));
+  const a = document.createElement('a');
+  a.download = 'cipher.png'; a.href = c.toDataURL('image/png'); a.click();
+}
+load();
+</script>
