@@ -23,7 +23,6 @@ import argparse
 import base64
 import hashlib
 import json
-import random
 import string
 import sys
 from pathlib import Path
@@ -62,15 +61,35 @@ def fingerprint(key: str) -> str:
     return hashlib.sha256(b"cipher-font:" + key.encode()).hexdigest()[:6]
 
 
+def key_stream(key: str):
+    """Bytes derived from the key: SHA-256(key, 0x00, counter) blocks. Simple
+    enough to reimplement anywhere; web/cipher.js does, and must agree."""
+    k = 0
+    while True:
+        yield from hashlib.sha256(key.encode() + b"\x00" + k.to_bytes(4, "big")).digest()
+        k += 1
+
+
 def permutation(key: str, digits: bool = True) -> dict[str, str]:
-    """Deterministic letter (and digit) permutation from the key. Lower and
-    upper case share one permutation so capitalisation survives."""
-    seed = hashlib.sha256(key.encode()).digest()
-    rng = random.Random(seed)
+    """Deterministic letter (and digit) permutation from the key: Fisher-Yates
+    driven by key_stream, with rejection sampling so it is unbiased and
+    portable. Lower and upper case share one permutation so capitalisation
+    survives."""
+    stream = key_stream(key)
+
+    def below(m: int) -> int:
+        limit = (2**32 // m) * m
+        while True:
+            r = int.from_bytes(bytes(next(stream) for _ in range(4)), "big")
+            if r < limit:
+                return r % m
+
     table = {}
     for alphabet in (LOWER, DIGITS) if digits else (LOWER,):
         shuffled = list(alphabet)
-        rng.shuffle(shuffled)
+        for i in range(len(shuffled) - 1, 0, -1):
+            j = below(i + 1)
+            shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
         table.update(zip(alphabet, shuffled))
     for a, b in list(table.items()):
         if a.isalpha():
@@ -124,6 +143,21 @@ feature rlig {{
     return export(font, out_dir, stem)
 
 
+def build_web_base(style: str, out_dir: Path) -> Path:
+    """The font web/cipher.js starts from: Plex Serif subset to Latin with
+    its GSUB removed (the browser writes a fresh one) and renamed, since
+    Plex is a Reserved Font Name. Name records for copyright and license
+    stay, so the fonts built from it carry them."""
+    font = TTFont(base_font_path("serif", style))
+    subset_latin(font)
+    del font["GSUB"]
+    stem = rename(font, "Cipher Base", style, PLEX_FAMILY["serif"], "0.1")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / f"{stem}.ttf"
+    font.save(p)
+    return p
+
+
 def write_demo(out_dir: Path, fp: str, fonts: list[dict]) -> Path:
     """Copy demo/index.html next to the fonts with every built TTF baked in,
     so the page works from a double-click (no server) and travels as one
@@ -144,7 +178,8 @@ def write_demo(out_dir: Path, fp: str, fonts: list[dict]) -> Path:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--key", required=True)
+    ap.add_argument("--key", help="the secret; everything else comes from it")
+    ap.add_argument("--web-base", action="store_true", help="write web/base/ fonts for the site instead")
     ap.add_argument("--style", action="append", help="Plex Serif style, repeatable (default Regular)")
     ap.add_argument("--no-digits", action="store_true", help="leave digits alone")
     ap.add_argument("--out", type=Path, default=ROOT / "build")
@@ -155,6 +190,13 @@ def main():
     ap.add_argument("--no-subset", action="store_true", help="keep all of Plex's glyphs (default: Latin only)")
     args = ap.parse_args()
 
+    if args.web_base:
+        for style in args.style or ["Regular"]:
+            p = build_web_base(style, ROOT / "web" / "base")
+            print(f"  {p.relative_to(ROOT)}  {p.stat().st_size / 1024:,.1f} KB")
+        return
+    if not args.key:
+        ap.error("--key is required")
     table = permutation(args.key, digits=not args.no_digits)
     inverse = {b: a for a, b in table.items()}
     fp = fingerprint(args.key)

@@ -1,0 +1,33 @@
+body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; font: 18px/1.5 Georgia, serif; color: #222; background: #fff; }
+h1 { font-weight: 700; margin-bottom: 0; }
+h1 small { color: #888; font-weight: normal; font-size: 60%; }
+h2 { font-size: 20px; margin: 2.5rem 0 .5rem; border-bottom: 1px solid #eee; padding-bottom: .2em; }
+p { margin: .5rem 0 1rem; }
+nav { font-size: 15px; color: #888; margin: .2rem 0 1.5rem; }
+nav a { color: #0645ad; }
+.row { display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; margin: 1rem 0 .4rem; }
+.row > label:first-child { flex: 1; }
+label { color: #666; font-size: 15px; }
+label.toggle { cursor: pointer; white-space: nowrap; }
+label.toggle input { vertical-align: middle; margin-right: .3em; }
+label.toggle.off { color: #bbb; cursor: default; }
+input[type=text] { font: inherit; font-size: 22px; padding: .2em .4em; width: 100%; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+textarea { width: 100%; box-sizing: border-box; font: 26px/1.4 Georgia, serif; padding: .6em; border: 1px solid #ccc; border-radius: 4px; min-height: 5em; color: #222; background: #fff; }
+textarea[readonly] { background: #fafafa; color: #333; }
+textarea.cipher-write { font-family: "Cipher Write", Georgia, serif; }
+textarea.cipher-read { font-family: "Cipher Read", Georgia, serif; }
+button, a.button { font: inherit; font-size: 15px; padding: .25em .8em; cursor: pointer; color: #222; background: #f4f4f4; border: 1px solid #bbb; border-radius: 4px; text-decoration: none; display: inline-block; }
+button:disabled, a.button[aria-disabled=true] { color: #aaa; cursor: default; }
+a { color: #0645ad; }
+small, .note { color: #888; font-size: 14px; }
+code { font-size: 90%; }
+.fp { font-family: ui-monospace, Menlo, monospace; color: #666; font-size: 15px; }
+#drop { border: 2px dashed #ccc; border-radius: 6px; padding: 1.2em; text-align: center; color: #888; font-size: 15px; margin: 1rem 0; }
+#drop.over { border-color: #222; color: #222; }
+#drop input { display: none; }
+#drop label { color: #0645ad; cursor: pointer; text-decoration: underline; }
+#err { color: #a00; }
+#status { color: #666; font-size: 15px; }
+.steps { display: flex; gap: .6em; flex-wrap: wrap; align-items: center; margin: .6rem 0; }
+#tbl { font-size: 15px; color: #666; line-height: 1.9; word-spacing: .3em; }
+#tbl b { color: #222; font-weight: normal; }

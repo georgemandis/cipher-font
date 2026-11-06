@@ -13,13 +13,28 @@ All are IBM Plex Serif (Write and Read with one `rlig` lookup added), so they
 look like an ordinary serif and work in any app that renders text. They are
 subset to Latin to keep the demo page small; `--no-subset` keeps all of Plex.
 
+## The website
+
+[georgemandis.github.io/cipher-font](https://georgemandis.github.io/cipher-font/)
+does the whole thing in the browser, no install: type a key, type a message,
+copy the ciphertext, download the Read font to send with it. The reader page
+takes a dropped font (or the key) and shows the message. `web/cipher.js`
+derives the same table from the key as `tools/cipher.py`, parses the table
+back out of a font, and writes a TrueType file: a fresh `GSUB` with one
+`rlig` lookup and a `name` table, on top of `web/base/CipherBase-Regular.ttf`
+(Plex Serif, Latin, no GSUB; `make web` rebuilds it). Nothing leaves the
+page. `tools/webcheck.py` proves the JavaScript and Python agree on the
+table and that browser-built fonts shape correctly under HarfBuzz.
+
+## The generator
+
     python tools/cipher.py --key "swordfish"
     # Cipher 40af70  (key fingerprint 40af70)
     #   build/40af70/Cipher40af70-Write.ttf / .woff / .woff2
     #   build/40af70/Cipher40af70-Read.ttf  / .woff / .woff2
     #   build/40af70/Cipher40af70-Plain.ttf / .woff / .woff2
     #   build/40af70/index.html  (demo page, fonts embedded)
-    # sample: 'attack at dawn' -> 'oddols od ropf'
+    # sample: 'attack at dawn' -> 'brrbuq br tbfx'
 
 ## The game
 
@@ -57,7 +72,9 @@ A monoalphabetic substitution cipher: a party trick, not cryptography. A few
 sentences of ciphertext fall to frequency analysis in minutes, and the word
 shapes, spaces and punctuation are all preserved. The fingerprint is six hex
 characters of a salted SHA-256 of the key; it identifies the pair without
-revealing the key, but a weak key can be brute-forced from it.
+revealing the key, but a weak key can be brute-forced from it. The table
+comes from the key by Fisher-Yates over SHA-256 output blocks, which is
+simple enough that Python and JavaScript compute it identically.
 
 Lower and upper case share one permutation, so capitals stay capitals.
 Digits are permuted too (`--no-digits` to leave them). Punctuation, spaces
@@ -69,7 +86,9 @@ removed so they cannot fuse letters before the cipher runs.
     make setup                          # venv + download Plex Serif
     make build KEY="swordfish"          # Regular; add S="--style Bold" for more
                                         # (--no-demo skips the page)
-    make test                           # builds the swordfish pair, proves Write∘Read = identity
+    make test                           # builds the swordfish pair, proves Write∘Read = identity;
+                                        # then checks web/cipher.js against it (needs node)
+    make web                            # rebuild web/base/ from Plex
     make shot                           # two screenshots via headless Chrome
     python tools/cipher.py --key "swordfish" --table
 

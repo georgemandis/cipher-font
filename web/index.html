@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cipher font</title>
+<link rel="stylesheet" href="style.css">
+
+<h1>Cipher font <small id="fp"></small></h1>
+<nav>write a message · <a href="read.html">read one</a> · <a href="https://github.com/georgemandis/cipher-font">source</a></nav>
+<p class="note">Pick a key. Your browser builds a pair of fonts from it: <b>Write</b> draws every letter as a different
+letter, <b>Read</b> draws them back. Type a message, send the gibberish as ordinary text, and send the Read font.
+Whoever installs it sees the message in any app. Nothing here leaves your browser.</p>
+
+<h2>1. Key</h2>
+<label for="key">any words; the same key always makes the same fonts</label>
+<input type="text" id="key" value="swordfish" spellcheck="false" autocomplete="off">
+<p class="note">The fonts carry only the letter table, never the key. The six-character fingerprint names the pair so two
+people can tell they match.</p>
+
+<h2>2. Message</h2>
+<div class="row"><label for="msg">your message</label>
+  <label class="toggle" id="tgMsg"><input type="checkbox" id="msgFont">draw it with the Write font</label></div>
+<textarea id="msg" spellcheck="false">Attack at dawn. Meet me at the old mill at 9.</textarea>
+<div class="row"><label for="out">ciphertext: this is what you send, as text</label>
+  <button id="copyOut">copy</button></div>
+<textarea id="out" readonly spellcheck="false"></textarea>
+
+<h2>3. Send</h2>
+<p class="note">Two things go to your reader: the ciphertext (paste it anywhere) and the Read font. Install the font and any
+app that uses it shows the message; or open the reader page, drop the font on it and paste the text.</p>
+<div class="steps">
+  <a class="button" id="dlRead" download>download the Read font</a>
+  <a class="button" id="dlWrite" download>download the Write font</a>
+  <button id="copyLink">copy a reader link with this ciphertext</button>
+</div>
+<p class="note">The Write font is for you: install it and type in it anywhere, and what appears is ciphertext.</p>
+<details><summary><small>the letter table for this key</small></summary><p id="tbl"></p></details>
+<p class="note">A monoalphabetic substitution: a party trick, not cryptography. A few sentences fall to frequency analysis.
+Built on IBM Plex Serif (OFL). Everything is built in the page by <a href="cipher.js">cipher.js</a>.</p>
+
+<script src="cipher.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let base = null, table = null, fp = '', fonts = {};
+const BASE = 'base/CipherBase-Regular.ttf';
+
+async function loadBase() {
+  const r = await fetch(BASE);
+  if (!r.ok) throw new Error(`${BASE}: ${r.status}`);
+  base = new Uint8Array(await r.arrayBuffer());
+}
+
+let pending = null;
+function rebuild() {
+  const key = $('key').value;
+  fp = Cipher.fingerprint(key);
+  table = Cipher.permutation(key);
+  render();
+  clearTimeout(pending);
+  pending = setTimeout(buildFonts, 150);  // typing a key rebuilds the fonts, debounced
+}
+
+async function buildFonts() {
+  if (!base) return;
+  for (const [side, t] of [['Write', table], ['Read', Cipher.invert(table)]]) {
+    const bytes = Cipher.buildFont(base, t, fp, side);
+    const face = new FontFace('Cipher ' + side, bytes.buffer);
+    await face.load();
+    if (fonts[side]) { document.fonts.delete(fonts[side].face); URL.revokeObjectURL(fonts[side].url); }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'font/ttf' }));
+    fonts[side] = { face, url };
+    document.fonts.add(face);
+    const a = $('dl' + side);
+    a.href = url; a.download = `Cipher${fp}-${side}.ttf`; a.removeAttribute('aria-disabled');
+  }
+  render();
+}
+
+function render() {
+  $('fp').textContent = fp;
+  document.title = `Cipher ${fp}`;
+  $('out').value = Cipher.apply($('msg').value, table);
+  const ready = !!fonts.Write;
+  $('tgMsg').classList.toggle('off', !ready);
+  $('msgFont').disabled = !ready;
+  $('msg').classList.toggle('cipher-write', ready && $('msgFont').checked);
+  $('tbl').innerHTML = Object.entries(table).filter(([a]) => /[a-z0-9]/.test(a)).map(([a, b]) => `${a}→<b>${b}</b>`).join(' ');
+}
+
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); } catch {}
+  const old = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = old, 1200);
+}
+$('copyOut').onclick = e => copy($('out').value, e.target);
+$('copyLink').onclick = e => {
+  const u = new URL('read.html', location.href);
+  u.hash = 'c=' + encodeURIComponent($('out').value);
+  copy(u.href, e.target);
+};
+$('key').addEventListener('input', rebuild);
+$('msg').addEventListener('input', render);
+$('msgFont').addEventListener('input', render);
+for (const side of ['Write', 'Read']) $('dl' + side).setAttribute('aria-disabled', 'true');
+
+(async () => {
+  rebuild();
+  try { await loadBase(); await buildFonts(); }
+  catch (e) { $('fp').textContent = fp + ' (fonts unavailable: ' + e.message + ')'; }
+})();
+</script>
+</html>

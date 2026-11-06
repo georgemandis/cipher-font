@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cipher font: read</title>
+<link rel="stylesheet" href="style.css">
+
+<h1>Cipher font <small id="fp"></small></h1>
+<nav><a href="index.html">write a message</a> · read one · <a href="https://github.com/georgemandis/cipher-font">source</a></nav>
+<p class="note">Someone sent you gibberish and a font. The font is the key: this page reads the letter table straight out
+of the font file and draws the text with it. If you were given the key instead, type it and the page builds the font.</p>
+
+<h2>1. The font (or the key)</h2>
+<div id="drop">drop the <code>Cipher…-Read.ttf</code> (or Write) here, or
+  <label>choose a file<input type="file" id="file" accept=".ttf,.otf"></label>
+  <div id="err"></div></div>
+<label for="key">or the key, if you know it</label>
+<input type="text" id="key" value="" spellcheck="false" autocomplete="off" placeholder="swordfish">
+<p id="status">no font yet</p>
+
+<h2>2. The message</h2>
+<div class="row"><label for="inp">paste the ciphertext</label>
+  <label class="toggle" id="tgInp"><input type="checkbox" id="inpFont" checked>draw it with the Read font</label></div>
+<textarea id="inp" spellcheck="false"></textarea>
+<div class="row"><label for="dec">decoded, as text</label>
+  <button id="copyDec">copy</button></div>
+<textarea id="dec" readonly spellcheck="false"></textarea>
+<p class="note">With the Read font installed you don't need this page: any app that shows the ciphertext in that font
+shows the message. The app itself never sees anything but the gibberish.</p>
+<details><summary><small>the letter table in this font</small></summary><p id="tbl"></p></details>
+
+<script src="cipher.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let table = null, fp = '', face = null;
+
+async function useFace(bytes) {
+  const f = new FontFace('Cipher Read', bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  await f.load();
+  if (face) document.fonts.delete(face);
+  face = f; document.fonts.add(f);
+}
+
+// A dropped font: Write or Read, either gives the table.
+async function useFont(bytes, label) {
+  const info = Cipher.parseFont(bytes);
+  const side = info.side || 'Read';
+  table = Cipher.complete(side === 'Write' ? info.sub : Cipher.invert(info.sub));  // table: plain -> cipher
+  fp = info.fingerprint;
+  if (side === 'Read') await useFace(bytes);
+  else {
+    // Only Write was dropped: build Read from the same base, if the site can serve it.
+    try { await useFace(Cipher.buildFont(await loadBase(), Cipher.invert(table), fp, 'Read')); }
+    catch { face && document.fonts.delete(face); face = null; }
+  }
+  $('status').textContent = `read the table out of ${label} (${side}${info.side ? '' : ', assumed'})`;
+  $('key').value = '';
+  render();
+}
+
+let base = null;
+async function loadBase() {
+  if (base) return base;
+  const r = await fetch('base/CipherBase-Regular.ttf');
+  if (!r.ok) throw new Error('base font unavailable');
+  return base = new Uint8Array(await r.arrayBuffer());
+}
+let pending = null;
+function useKey() {
+  const key = $('key').value;
+  if (!key) return;
+  table = Cipher.permutation(key);
+  fp = Cipher.fingerprint(key);
+  $('status').textContent = `built from the key (fingerprint ${fp})`;
+  render();
+  clearTimeout(pending);
+  pending = setTimeout(async () => {
+    try { await useFace(Cipher.buildFont(await loadBase(), Cipher.invert(table), fp, 'Read')); render(); }
+    catch (e) { $('status').textContent += '; font not built: ' + e.message; }
+  }, 150);
+}
+
+function render() {
+  $('fp').textContent = fp;
+  document.title = fp ? `Cipher ${fp}: read` : 'Cipher font: read';
+  const ready = !!face;
+  $('tgInp').classList.toggle('off', !ready);
+  $('inpFont').disabled = !ready;
+  $('inp').classList.toggle('cipher-read', ready && $('inpFont').checked);
+  $('dec').value = Cipher.apply($('inp').value, table && Cipher.invert(table));
+  $('tbl').innerHTML = table
+    ? Object.entries(table).filter(([a]) => /[a-z0-9]/.test(a)).map(([a, b]) => `${a}→<b>${b}</b>`).join(' ')
+    : '<i>no font loaded</i>';
+}
+
+async function takeFiles(files) {
+  $('err').textContent = '';
+  for (const f of files) {
+    try { await useFont(new Uint8Array(await f.arrayBuffer()), f.name); }
+    catch (e) { $('err').textContent = `${f.name}: ${e.message}`; }
+  }
+}
+$('file').onchange = e => takeFiles(e.target.files);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); takeFiles(e.dataTransfer.files); };
+$('key').addEventListener('input', useKey);
+for (const id of ['inp', 'inpFont']) $(id).addEventListener('input', render);
+$('copyDec').onclick = async e => {
+  try { await navigator.clipboard.writeText($('dec').value); } catch {}
+  e.target.textContent = 'copied'; setTimeout(() => e.target.textContent = 'copy', 1200);
+};
+
+const m = /[#&]c=([^&]*)/.exec(location.hash);
+if (m) $('inp').value = decodeURIComponent(m[1]);
+render();
+</script>
+</html>
