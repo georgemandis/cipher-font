@@ -1,6 +1,6 @@
 PY := .venv/bin/python
 
-.PHONY: setup fetch build test shot web clean
+.PHONY: setup fetch build test shot web serve clean
 
 setup:
 	python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -25,6 +25,10 @@ shot: test
 # the base font the website builds cipher fonts from (committed in web/base)
 web:
 	$(PY) tools/cipher.py --web-base
+
+# run the website locally (it fetches web/base/, so file:// won't do)
+serve:
+	cd web && python3 -m http.server 8765
 
 clean:
 	rm -rf build
