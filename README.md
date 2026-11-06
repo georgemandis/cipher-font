@@ -1,35 +1,55 @@
 # Cipher font
 
-A font generator. Give it a key and it builds two fonts:
+A font generator. Give it a key and it builds three fonts:
 
 - **Write**: every letter is drawn as a different letter. Type your message
   and what appears on screen is ciphertext.
 - **Read**: the same substitution backwards. Type the ciphertext and the
   message appears.
+- **Plain**: the base face untouched, so a run of ciphertext set in Read can
+  sit inside text set in Plain and look like nothing happened.
 
-Both are IBM Plex Serif with one `rlig` lookup added, so they look like an
-ordinary serif and work in any app that renders text.
+All are IBM Plex Serif (Write and Read with one `rlig` lookup added), so they
+look like an ordinary serif and work in any app that renders text. They are
+subset to Latin to keep the demo page small; `--no-subset` keeps all of Plex.
 
     python tools/cipher.py --key "swordfish"
     # Cipher 40af70  (key fingerprint 40af70)
     #   build/40af70/Cipher40af70-Write.ttf / .woff / .woff2
     #   build/40af70/Cipher40af70-Read.ttf  / .woff / .woff2
+    #   build/40af70/Cipher40af70-Plain.ttf / .woff / .woff2
+    #   build/40af70/index.html  (demo page, fonts embedded)
     # sample: 'attack at dawn' -> 'oddols od ropf'
 
 ## The game
 
-1. You and a friend agree on a key. You each build the pair (same key, same
-   fonts: the fingerprint in the family name tells you they match).
-2. You install Write, type a message anywhere, screenshot it, send the picture.
-   The picture is just letters; the real text never left your machine.
-3. Your friend types what they see in the picture, in Read, and reads it.
+1. Build a pair. Open `build/<fingerprint>/index.html` (double-click works;
+   the fonts are baked into the page).
+2. Type your message. The **ciphertext** box fills with the gibberish as real
+   text: copy it and send it however you like, as text.
+3. Send your friend the Read font (the page has a download link). Installed,
+   it makes any app draw that gibberish as the message. Or they open the same
+   page, paste the ciphertext, and read it there.
 
-Step 3 is the slow one: a human has to transcribe the picture. The demo page
-(`demo/index.html` after a build) helps on the sending side with a **save as
-PNG** button that renders the Write box to an image with no text layer, so
-you don't have to screenshot. On the reading side, if you'd rather not type,
-`python tools/cipher.py --key "…" --decode "ciphertext"` does it without the
-font, and `--encode` goes the other way.
+The font is the key. The permutation lives in the font's `rlig` lookup, so
+the page never needs the key or the generator: it reads the substitution out
+of the font file (both the embedded ones and any `.ttf` you drop on it), and
+that is all it needs to encode and decode. `demo/index.html` in the repo is
+the same page with nothing embedded, for dropping fonts on.
+
+Without a browser, `python tools/cipher.py --key "…" --encode "text"` and
+`--decode "ciphertext"` do the same from the key.
+
+### Hiding in a letter
+
+The page's last section is a letter set in Plain. Select some words and
+**hide** them: they are enciphered and set in Read. Same design, same
+metrics, so the letter looks untouched, but the characters under those words
+are gibberish, and anyone without the font sees gibberish there. Build with
+`--style Bold --style Italic` (and so on) and bold or italic runs hide too.
+**Download letter.html** gives a page that carries Plain inside it and
+names the Read font by its installed name (`Cipher 40af70 Read`), so it
+reads on a machine with Read installed and nowhere else.
 
 ## What it is and isn't
 
@@ -48,6 +68,7 @@ removed so they cannot fuse letters before the cipher runs.
 
     make setup                          # venv + download Plex Serif
     make build KEY="swordfish"          # Regular; add S="--style Bold" for more
+                                        # (--no-demo skips the page)
     make test                           # builds the swordfish pair, proves Write∘Read = identity
     make shot                           # two screenshots via headless Chrome
     python tools/cipher.py --key "swordfish" --table

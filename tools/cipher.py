@@ -20,12 +20,15 @@ sentences of ciphertext can break it with frequency analysis.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import json
 import random
 import string
 import sys
 from pathlib import Path
 
+from fontTools import subset
 from fontTools.ttLib import TTFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -33,6 +36,26 @@ from fontkit import PLEX_FAMILY, ROOT, FontKit, base_font_path, export, rename  
 
 LOWER = string.ascii_lowercase
 DIGITS = string.digits
+
+# Latin, for the demo page: a-z, accents, typographic punctuation, the euro.
+LATIN = "0020-007E,00A0-024F,02C6-02DC,2010-2027,2030-205E,20AC,2122"
+WEIGHTS = {"Thin": 100, "ExtraLight": 200, "Light": 300, "Regular": 400, "Text": 450,
+           "Medium": 500, "SemiBold": 600, "Bold": 700}
+
+
+def style_info(style: str) -> tuple[int, bool]:
+    """'SemiBoldItalic' -> (600, True)."""
+    italic = style.endswith("Italic")
+    weight = WEIGHTS.get(style.removesuffix("Italic") or "Regular", 400)
+    return weight, italic
+
+
+def subset_latin(font: TTFont):
+    opts = subset.Options(layout_features=["rlig", "kern", "mark", "mkmk", "ccmp", "locl"],
+                          name_IDs=["*"], notdef_outline=True, glyph_names=True)
+    sub = subset.Subsetter(opts)
+    sub.populate(unicodes=subset.parse_unicodes(LATIN))
+    sub.subset(font)
 
 
 def fingerprint(key: str) -> str:
@@ -72,27 +95,51 @@ def drop_feature(font: TTFont, tag: str):
             ls.FeatureCount = len(ls.FeatureIndex)
 
 
-def build_one(table: dict[str, str], family: str, side: str, style: str, out_dir: Path) -> list[Path]:
+def build_one(table: dict[str, str] | None, family: str, side: str, style: str, out_dir: Path,
+              latin: bool = True) -> list[Path]:
+    """One font. `table` None builds *Plain*: the base face untouched except
+    for the rename and subset, so a cipher run can hide inside it."""
     font = TTFont(base_font_path("serif", style))
     kit = FontKit(font)
     cmap = font.getBestCmap()
-    drop_feature(font, "liga")  # fi/fl would fuse before the cipher ran
-    # A single-substitution lookup in `rlig` (required ligatures: on
-    # everywhere, and not something apps offer to switch off).
-    subs = "\n  ".join(f"sub {cmap[ord(a)]} by {cmap[ord(b)]};" for a, b in table.items() if a != b)
-    kit.add_fea(f"""
+    if table is not None:
+        drop_feature(font, "liga")  # fi/fl would fuse before the cipher ran
+        # A single-substitution lookup in `rlig` (required ligatures: on
+        # everywhere, and not something apps offer to switch off).
+        subs = "\n  ".join(f"sub {cmap[ord(a)]} by {cmap[ord(b)]};" for a, b in table.items() if a != b)
+        kit.add_fea(f"""
 languagesystem DFLT dflt;
 languagesystem latn dflt;
 feature rlig {{
   {subs}
 }} rlig;
 """)
-    kit.finalize()
+        kit.finalize()
+    if latin:
+        subset_latin(font)
     legacy_style = style if style in ("Regular", "Bold", "Italic", "BoldItalic") else "Regular"
     typo_style = side if style == "Regular" else f"{style} {side}"
     stem = rename(font, f"{family} {side}", legacy_style, PLEX_FAMILY["serif"], "0.1",
                   typo_family=family, typo_style=typo_style)
     return export(font, out_dir, stem)
+
+
+def write_demo(out_dir: Path, fp: str, fonts: list[dict]) -> Path:
+    """Copy demo/index.html next to the fonts with every built TTF baked in,
+    so the page works from a double-click (no server) and travels as one
+    file. The page reads the substitution out of the fonts itself; it gets
+    no table. `fonts` items: {side, style, weight, italic, path}."""
+    template = (ROOT / "demo" / "index.html").read_text()
+    marker = "/*EMBED*/null/*/EMBED*/"
+    if marker not in template:
+        raise RuntimeError("demo/index.html has lost its EMBED marker")
+    embed = {"fp": fp, "fonts": [
+        {"side": f["side"], "style": f["style"], "weight": f["weight"], "italic": f["italic"],
+         "name": f["path"].name, "data": base64.b64encode(f["path"].read_bytes()).decode()}
+        for f in fonts]}
+    out = out_dir / "index.html"
+    out.write_text(template.replace(marker, json.dumps(embed)))
+    return out
 
 
 def main():
@@ -104,6 +151,8 @@ def main():
     ap.add_argument("--table", action="store_true", help="print the mapping instead of building")
     ap.add_argument("--encode", metavar="TEXT", help="print TEXT as the Write font would draw it")
     ap.add_argument("--decode", metavar="TEXT", help="print TEXT as the Read font would draw it")
+    ap.add_argument("--no-demo", action="store_true", help="skip writing the demo page into the build folder")
+    ap.add_argument("--no-subset", action="store_true", help="keep all of Plex's glyphs (default: Latin only)")
     args = ap.parse_args()
 
     table = permutation(args.key, digits=not args.no_digits)
@@ -125,10 +174,19 @@ def main():
     family = f"Cipher {fp}"
     out_dir = args.out / fp
     print(f"{family}  (key fingerprint {fp})")
+    fonts = []
     for style in args.style or ["Regular"]:
-        for side, t in (("Write", table), ("Read", inverse)):
-            for p in build_one(t, family, side, style, out_dir):
+        weight, italic = style_info(style)
+        # Plain is the base face renamed: the same design as Read, so a
+        # cipher run set in Read is invisible inside text set in Plain.
+        for side, t in (("Write", table), ("Read", inverse), ("Plain", None)):
+            for p in build_one(t, family, side, style, out_dir, latin=not args.no_subset):
                 print(f"  {p.relative_to(ROOT)}  {p.stat().st_size / 1024:,.1f} KB")
+                if p.suffix == ".ttf":
+                    fonts.append({"side": side, "style": style, "weight": weight, "italic": italic, "path": p})
+    if not args.no_demo:
+        demo = write_demo(out_dir, fp, fonts)
+        print(f"  {demo.relative_to(ROOT)}  {demo.stat().st_size / 1024:,.1f} KB  (demo page, fonts embedded)")
     print(f"sample: 'attack at dawn' -> '{apply_table('attack at dawn', table)}'")
 
 

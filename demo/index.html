@@ -1,62 +1,377 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cipher font</title>
 <style>
 body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; font: 18px/1.5 Georgia, serif; color: #222; background: #fff; }
-h1 { font-weight: 700; }
-label { display: block; margin: 1rem 0 .5rem; color: #666; font-size: 15px; }
-input[type=text] { font: inherit; padding: .2em .4em; width: 8em; }
-textarea { width: 100%; box-sizing: border-box; font-size: 26px; line-height: 1.4; padding: .6em; border: 1px solid #ccc; border-radius: 4px; min-height: 6em; color: #222; background: #fff; }
-#write { font-family: "Cipher Write", Georgia, serif; }
-#read { font-family: "Cipher Read", Georgia, serif; }
-button { font: inherit; font-size: 15px; padding: .3em .8em; margin-right: .5em; }
-small { color: #888; font-size: 14px; }
-canvas { display: none; }
+h1 { font-weight: 700; margin-bottom: 0; }
+h1 small { color: #888; font-weight: normal; font-size: 60%; }
+h2 { font-size: 20px; margin: 2.5rem 0 .5rem; border-bottom: 1px solid #eee; padding-bottom: .2em; }
+p { margin: .5rem 0 1rem; }
+.row { display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; margin: 1rem 0 .4rem; }
+.row > label:first-child { flex: 1; }
+.row.tools { gap: .6em; }
+label { color: #666; font-size: 15px; }
+label.toggle { cursor: pointer; white-space: nowrap; }
+label.toggle input { vertical-align: middle; margin-right: .3em; }
+label.toggle.off { color: #bbb; cursor: default; }
+textarea { width: 100%; box-sizing: border-box; font: 26px/1.4 Georgia, serif; padding: .6em; border: 1px solid #ccc; border-radius: 4px; min-height: 5em; color: #222; background: #fff; }
+textarea[readonly] { background: #fafafa; color: #333; }
+textarea.cipher-write { font-family: "Cipher Write", Georgia, serif; }
+textarea.cipher-read { font-family: "Cipher Read", Georgia, serif; }
+button { font: inherit; font-size: 15px; padding: .25em .8em; cursor: pointer; }
+a { color: #0645ad; }
+small, .note { color: #888; font-size: 14px; }
+code { font-size: 90%; }
+#drop { border: 2px dashed #ccc; border-radius: 6px; padding: 1.2em; text-align: center; color: #888; font-size: 15px; margin: 1rem 0; }
+#drop.over { border-color: #222; color: #222; }
+#drop input { display: none; }
+#drop label { color: #0645ad; cursor: pointer; text-decoration: underline; }
+.fonts { display: flex; gap: 1.5em; flex-wrap: wrap; margin: .5rem 0; }
+.font { flex: 1; min-width: 12em; font-size: 15px; }
+.font b { font-weight: 700; font-size: 18px; }
+.font .state { color: #888; }
+.font a { display: block; }
+#err { color: #a00; }
+#tbl { font-size: 15px; color: #666; line-height: 1.9; word-spacing: .3em; }
+#tbl b { color: #222; font-weight: normal; }
+#letter { font: 22px/1.5 "Cipher Plain", Georgia, serif; padding: 1.2em 1.4em; border: 1px solid #ccc; border-radius: 4px; min-height: 8em; outline: none; }
+#letter:focus { border-color: #888; }
+#letter .hidden { font-family: "Cipher Read", Georgia, serif; }
+#letter.nofont .hidden { font-family: inherit; }
+#letter.mark .hidden { background: #fff3b0; }
+#letter p { margin: 0 0 1em; }
 </style>
-<h1>Cipher font</h1>
-<p>Build a pair with <code>python tools/cipher.py --key "…"</code>, then give this page the fingerprint it printed.</p>
-<label>fingerprint <input type="text" id="fp" value="40af70"> <button onclick="load()">load fonts</button> <span id="status"></span></label>
 
-<label>write: type a message, it is drawn in cipher</label>
-<textarea id="write" spellcheck="false">Attack at dawn. Meet me at the old mill at 9.</textarea>
-<button onclick="savePng()">save as PNG</button> <small>a picture of the glyphs with no text underneath</small>
+<h1>Cipher font <small id="fp"></small></h1>
+<p class="note">A pair of fonts that hide a letter substitution. Type a message, send the gibberish as
+ordinary text, and whoever has the <b>Read</b> font sees it as plain English. The font is the key:
+this page reads the substitution straight out of the font file, nothing else.</p>
 
-<label>read: type what you see in a picture, it is drawn in plain</label>
-<textarea id="read" spellcheck="false">Oddols od ropf.</textarea>
+<h2>Fonts</h2>
+<div class="fonts">
+  <div class="font"><b>Write</b> <span class="state" id="stWrite">not loaded</span><div id="dlWrite"></div></div>
+  <div class="font"><b>Read</b> <span class="state" id="stRead">not loaded</span><div id="dlRead"></div></div>
+  <div class="font"><b>Plain</b> <span class="state" id="stPlain">not loaded</span><div id="dlPlain"></div></div>
+</div>
+<div id="drop">drop a <code>Cipher…-Write.ttf</code> or <code>…-Read.ttf</code> here, or
+  <label>choose a file<input type="file" id="file" accept=".ttf,.otf" multiple></label>
+  <div id="err"></div></div>
+<p class="note" id="howbuilt">Build a pair with <code>python tools/cipher.py --key "…"</code>; the build folder gets a copy of this page with the fonts baked in.</p>
+<details><summary><small>the substitution this font carries</small></summary><p id="tbl"></p></details>
 
-<p><small>The text in each box is unchanged by the font; only the drawing lies. Copying out of the write box copies your plaintext, which is why the PNG button exists.</small></p>
-<canvas id="c"></canvas>
+<h2>Write</h2>
+<div class="row"><label for="msg">your message</label>
+  <label class="toggle" id="tgMsg"><input type="checkbox" id="msgFont">draw it with the Write font</label></div>
+<textarea id="msg" spellcheck="false">Attack at dawn. Meet me at the old mill at 9.</textarea>
+<div class="row"><label for="out">ciphertext: copy this and send it as plain text</label>
+  <button id="copyOut">copy</button></div>
+<textarea id="out" readonly spellcheck="false"></textarea>
+
+<h2>Read</h2>
+<div class="row"><label for="inp">paste ciphertext</label>
+  <label class="toggle" id="tgInp"><input type="checkbox" id="inpFont" checked>draw it with the Read font</label></div>
+<textarea id="inp" spellcheck="false"></textarea>
+<div class="row"><label for="dec">decoded</label>
+  <button id="copyDec">copy</button></div>
+<textarea id="dec" readonly spellcheck="false"></textarea>
+<p class="note">Install the Read font and you don't need this page: any app that shows the ciphertext in that font
+shows the message. Select-all and copy still gives the gibberish, so it travels as text.</p>
+
+<h2>Hide in a letter</h2>
+<p class="note">The letter is set in <b>Plain</b>, the base face with nothing changed. Select some words and hide
+them: they are enciphered and set in Read, the same design, so nothing shows. Bold and italic survive if those
+styles were built. Without the fonts the hidden words fall back to gibberish in the middle of the sentence.</p>
+<div class="row tools">
+  <button id="hide">hide selection</button>
+  <button id="reveal">reveal selection</button>
+  <label class="toggle"><input type="checkbox" id="mark">mark hidden runs</label>
+  <label class="toggle"><input type="checkbox" id="noFont">as seen without the font</label>
+  <a id="dlLetter" download="letter.html" href="#">download letter.html</a>
+</div>
+<div id="letter" contenteditable spellcheck="false">
+<p>Dear Alice,</p>
+<p>Thank you for the jam. The weather here is dull and the <b>bakery</b> has stopped doing the
+<i>good rolls</i>. <span class="hidden" data-plain>Attack at dawn. Meet me at the old mill at 9.</span> Give my
+love to the dog.</p>
+<p>Yours, Bob</p>
+</div>
+<p class="note">The downloaded letter carries Plain inside it and names the Read font by its installed name, so it
+reads on any machine where Read is installed and nowhere else.</p>
+
 <script>
-async function load() {
-  const fp = document.getElementById('fp').value.trim();
-  const status = document.getElementById('status');
-  status.textContent = 'loading…';
-  try {
-    for (const side of ['Write', 'Read']) {
-      const f = new FontFace('Cipher ' + side, `url(../build/${fp}/Cipher${fp}-${side}.woff2)`);
-      await f.load();
-      document.fonts.add(f);
+// The build script replaces the null below with
+// {"fp": "40af70", "fonts": [{"side": "Write"|"Read"|"Plain", "style": "Regular", "weight": 400, "italic": false, "name": "….ttf", "data": "<base64 ttf>"}, …]}
+const EMBED = /*EMBED*/null/*/EMBED*/;
+
+const $ = id => document.getElementById(id);
+let table = null, inverse = null, fp = '';
+const have = { Write: false, Read: false, Plain: false };
+const loaded = [];  // {side, style, bytes, name}
+const letter = $('letter');
+
+// 'BoldItalic' -> {weight: 700, italic: true}
+function styleOf(style) {
+  const w = { Thin: 100, ExtraLight: 200, Light: 300, Regular: 400, Text: 450, Medium: 500, SemiBold: 600, Bold: 700 };
+  const italic = style.endsWith('Italic');
+  return { weight: w[style.replace(/Italic$/, '') || 'Regular'] || 400, italic };
+}
+
+// ---- read the substitution out of a TrueType file ---------------------------
+// Needs only the table directory, cmap, GSUB and name tables. Finds every
+// single-substitution lookup under the `rlig` feature and reports it as a
+// char -> char map over a-z and 0-9.
+function parseFont(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u8 = o => dv.getUint8(o), u16 = o => dv.getUint16(o), u32 = o => dv.getUint32(o);
+  const tag4 = o => String.fromCharCode(u8(o), u8(o + 1), u8(o + 2), u8(o + 3));
+  if (tag4(0) === 'ttcf') throw new Error('font collections are not supported');
+  if (tag4(0) === 'wOFF' || tag4(0) === 'wOF2') throw new Error('drop the .ttf, not the .woff');
+  const tables = {};
+  for (let i = 0, n = u16(4); i < n; i++) {
+    const o = 12 + i * 16;
+    tables[tag4(o)] = { off: u32(o + 8), len: u32(o + 12) };
+  }
+  if (!tables.cmap) throw new Error('no cmap table');
+
+  // name: which side is this, which style, which pair
+  const info = { side: null, style: 'Regular', weight: 400, italic: false, fingerprint: '' };
+  if (tables.name) {
+    const n = tables.name.off, strOff = n + u16(n + 4);
+    for (let i = 0, count = u16(n + 2); i < count; i++) {
+      const r = n + 6 + i * 12, pid = u16(r), nid = u16(r + 6), len = u16(r + 8), off = u16(r + 10);
+      if (nid !== 1 && nid !== 2 && nid !== 4 && nid !== 16 && nid !== 17) continue;
+      let s = '';
+      if (pid === 0 || pid === 3) for (let k = 0; k + 1 < len; k += 2) s += String.fromCharCode(u16(strOff + off + k));
+      else for (let k = 0; k < len; k++) s += String.fromCharCode(u8(strOff + off + k));
+      for (const side of ['Write', 'Read', 'Plain']) if (new RegExp('\\b' + side + '\\b').test(s)) info.side = side;
+      const m = /Cipher ?([0-9a-f]{6})/.exec(s);
+      if (m) info.fingerprint = m[1];
+      if (nid === 17) {  // typographic style, e.g. "BoldItalic Read"
+        const m = /(Thin|ExtraLight|Light|Text|Medium|SemiBold|Bold)?(Italic)?/.exec(s.replace(/ /g, ''));
+        info.style = (m[1] || '') + (m[2] || '') || 'Regular';
+        Object.assign(info, styleOf(info.style));
+      }
     }
-    status.textContent = 'ok';
-  } catch (e) {
-    status.textContent = 'no fonts for ' + fp + ' in build/ (build them first)';
+  }
+  if (info.side === 'Plain') return info;
+
+  if (!tables.GSUB) throw new Error('no GSUB table');
+  // cmap: glyph id -> character (first codepoint wins)
+  const gidToChar = new Map();
+  {
+    const base = tables.cmap.off;
+    let best = null;
+    for (let i = 0, n = u16(base + 2); i < n; i++) {
+      const pid = u16(base + 4 + i * 8), eid = u16(base + 6 + i * 8), off = u32(base + 8 + i * 8);
+      const fmt = u16(base + off);
+      const unicode = pid === 0 || (pid === 3 && (eid === 1 || eid === 10));
+      if (unicode && (fmt === 4 || fmt === 12) && (!best || (fmt === 12 && best.fmt === 4))) best = { off: base + off, fmt };
+    }
+    if (!best) throw new Error('no unicode cmap');
+    const add = (cp, gid) => { if (gid && !gidToChar.has(gid)) gidToChar.set(gid, String.fromCodePoint(cp)); };
+    if (best.fmt === 4) {
+      const t = best.off, segX2 = u16(t + 6);
+      const ends = t + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
+      for (let s = 0; s < segX2 / 2; s++) {
+        const end = u16(ends + s * 2), start = u16(starts + s * 2), delta = u16(deltas + s * 2), ro = u16(ranges + s * 2);
+        if (start === 0xFFFF) continue;
+        for (let c = start; c <= end; c++) {
+          let gid;
+          if (ro === 0) gid = (c + delta) & 0xFFFF;
+          else { gid = u16(ranges + s * 2 + ro + (c - start) * 2); if (gid) gid = (gid + delta) & 0xFFFF; }
+          add(c, gid);
+        }
+      }
+    } else {
+      const t = best.off;
+      for (let g = 0, n = u32(t + 12); g < n; g++) {
+        const o = t + 16 + g * 12, sc = u32(o), ec = u32(o + 4), sg = u32(o + 8);
+        for (let c = sc; c <= ec; c++) add(c, sg + (c - sc));
+      }
+    }
+  }
+
+  // GSUB: rlig -> lookups -> single substitutions
+  const g = tables.GSUB.off;
+  const featList = g + u16(g + 6), lookupList = g + u16(g + 8);
+  const wanted = new Set();
+  for (let i = 0, n = u16(featList); i < n; i++) {
+    const o = featList + 2 + i * 6;
+    if (tag4(o) !== 'rlig') continue;
+    const f = featList + u16(o + 4);
+    for (let j = 0, lc = u16(f + 2); j < lc; j++) wanted.add(u16(f + 4 + j * 2));
+  }
+  if (!wanted.size) throw new Error('no rlig feature: not a cipher font?');
+  const coverage = c => {
+    const fmt = u16(c), out = [];
+    if (fmt === 1) for (let i = 0, n = u16(c + 2); i < n; i++) out.push(u16(c + 4 + i * 2));
+    else if (fmt === 2) for (let i = 0, n = u16(c + 2); i < n; i++) {
+      const o = c + 4 + i * 6;
+      for (let gid = u16(o), e = u16(o + 2); gid <= e; gid++) out.push(gid);
+    }
+    return out;
+  };
+  const gmap = new Map();
+  for (const li of wanted) {
+    const lk = lookupList + u16(lookupList + 2 + li * 2);
+    const type = u16(lk);
+    for (let s = 0, sc = u16(lk + 4); s < sc; s++) {
+      let st = lk + u16(lk + 6 + s * 2), t = type;
+      if (t === 7) { t = u16(st + 2); st += u32(st + 4); }  // extension
+      if (t !== 1) continue;
+      const fmt = u16(st), cov = coverage(st + u16(st + 2));
+      if (fmt === 1) { const d = u16(st + 4); cov.forEach(gid => gmap.set(gid, (gid + d) & 0xFFFF)); }
+      else if (fmt === 2) cov.forEach((gid, i) => gmap.set(gid, u16(st + 6 + i * 2)));
+    }
+  }
+  const sub = {};
+  for (const [a, b] of gmap) {
+    const ca = gidToChar.get(a), cb = gidToChar.get(b);
+    if (ca && cb && /^[a-z0-9]$/.test(ca)) sub[ca] = cb;
+  }
+  if (!Object.keys(sub).length) throw new Error('rlig has no letter substitutions');
+  info.sub = sub;
+  return info;
+}
+
+// ---- apply a font ------------------------------------------------------------
+function complete(lower) {
+  // The font omits letters that map to themselves; put them back, then add
+  // capitals, as the generator does.
+  const t = { ...lower };
+  for (const alphabet of ['abcdefghijklmnopqrstuvwxyz', '0123456789'])
+    if ([...alphabet].some(c => c in t)) for (const c of alphabet) t[c] ??= c;
+  for (const [a, b] of Object.entries(lower)) if (/[a-z]/.test(a)) t[a.toUpperCase()] = b.toUpperCase();
+  return t;
+}
+const invert = t => Object.fromEntries(Object.entries(t).map(([a, b]) => [b, a]));
+const apply = (text, t) => t ? Array.from(text, c => t[c] ?? c).join('') : text;
+
+async function useFont(bytes, label, meta = {}) {
+  const info = { ...parseFont(bytes), ...meta };
+  const side = info.side || 'Read';
+  const font = new FontFace('Cipher ' + side, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+                            { weight: String(info.weight), style: info.italic ? 'italic' : 'normal' });
+  await font.load();
+  document.fonts.add(font);
+  have[side] = true;
+  if (info.fingerprint) fp = info.fingerprint;
+  if (info.sub) {
+    // Write draws a as table[a]; Read draws table[a] as a.
+    table = complete(side === 'Write' ? info.sub : invert(info.sub));
+    inverse = invert(table);
+    // The sample letter starts with its secret in plain; encipher it once.
+    for (const span of letter.querySelectorAll('.hidden[data-plain]')) {
+      span.textContent = apply(span.textContent, table);
+      span.removeAttribute('data-plain');
+    }
+  }
+  const name = meta.name || `Cipher${fp || ''}-${info.style === 'Regular' ? '' : info.style}${side}.ttf`;
+  loaded.push({ side, style: info.style, bytes, name });
+  $('st' + side).textContent = `loaded${info.side ? '' : ' (assumed Read)'} from ${label}`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'font/ttf' }));
+  a.download = name; a.textContent = `download ${info.style}`;
+  $('dl' + side).append(a);
+  render();
+}
+
+function render() {
+  $('fp').textContent = fp;
+  document.title = fp ? `Cipher ${fp}` : 'Cipher font';
+  for (const [side, tg, cb, ta] of [['Write', 'tgMsg', 'msgFont', 'msg'], ['Read', 'tgInp', 'inpFont', 'inp']]) {
+    $(tg).classList.toggle('off', !have[side]);
+    $(cb).disabled = !have[side];
+    $(ta).classList.toggle('cipher-' + side.toLowerCase(), have[side] && $(cb).checked);
+  }
+  $('out').value = apply($('msg').value, table);
+  $('dec').value = apply($('inp').value, inverse);
+  $('tbl').innerHTML = table
+    ? Object.entries(table).filter(([a]) => /[a-z0-9]/.test(a)).map(([a, b]) => `${a}→<b>${b}</b>`).join(' ')
+    : '<i>no font loaded</i>';
+  $('hide').disabled = $('reveal').disabled = !table;
+}
+
+// ---- the letter -----------------------------------------------------------------
+function selectionIn(el) {
+  const sel = getSelection();
+  if (!sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  return el.contains(r.commonAncestorContainer) ? r : null;
+}
+$('hide').onclick = () => {
+  const r = selectionIn(letter);
+  if (!r || r.collapsed) return;
+  const anc = r.commonAncestorContainer;
+  if ((anc.nodeType === 1 ? anc : anc.parentNode).closest('.hidden')) return;  // already hidden
+  const text = r.toString();
+  r.deleteContents();
+  const span = document.createElement('span');
+  span.className = 'hidden';
+  span.textContent = apply(text, table);
+  r.insertNode(span);
+  getSelection().removeAllRanges();
+};
+$('reveal').onclick = () => {
+  const r = selectionIn(letter);
+  if (!r) return;
+  for (const span of letter.querySelectorAll('.hidden')) {
+    if (r.collapsed ? !span.contains(r.startContainer) : !r.intersectsNode(span)) continue;
+    span.replaceWith(document.createTextNode(apply(span.textContent, inverse)));
+  }
+  letter.normalize();
+};
+$('mark').onchange = e => letter.classList.toggle('mark', e.target.checked);
+$('noFont').onchange = e => letter.classList.toggle('nofont', e.target.checked);
+$('dlLetter').onclick = e => {
+  const installed = side => fp ? `"Cipher ${fp} ${side}"` : `"Cipher ${side}"`;
+  const faces = loaded.filter(f => f.side === 'Plain').map(f => {
+    const b64 = btoa(Array.from(f.bytes, b => String.fromCharCode(b)).join(''));
+    const { weight, italic } = styleOf(f.style);
+    return `@font-face{font-family:${installed('Plain')};font-weight:${weight};font-style:${italic ? 'italic' : 'normal'};src:url(data:font/ttf;base64,${b64})}`;
+  }).join('\n');
+  const html = `<!doctype html>\n<meta charset="utf-8">\n<title>letter</title>\n<style>\n${faces}\n` +
+    `body{max-width:40rem;margin:3rem auto;padding:0 1rem;font:22px/1.5 ${installed('Plain')},Georgia,serif;color:#222;background:#fff}\n` +
+    `.hidden{font-family:${installed('Read')},Georgia,serif}\n</style>\n${letter.innerHTML.trim()}\n`;
+  e.target.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+};
+
+// ---- wiring --------------------------------------------------------------------
+for (const id of ['msg', 'inp', 'msgFont', 'inpFont']) $(id).addEventListener('input', render);
+async function copy(id, btn) {
+  const text = $(id).value;
+  try { await navigator.clipboard.writeText(text); }
+  catch { $(id).select(); document.execCommand('copy'); }
+  const old = btn.textContent; btn.textContent = 'copied'; setTimeout(() => btn.textContent = old, 1200);
+}
+$('copyOut').onclick = e => copy('out', e.target);
+$('copyDec').onclick = e => copy('dec', e.target);
+
+async function takeFiles(files) {
+  $('err').textContent = '';
+  for (const f of files) {
+    try { await useFont(new Uint8Array(await f.arrayBuffer()), f.name, { name: f.name }); }
+    catch (e) { $('err').textContent = `${f.name}: ${e.message}`; }
   }
 }
-async function savePng() {
-  await document.fonts.ready;
-  const text = document.getElementById('write').value;
-  const lines = text.split('\n');
-  const size = 40, pad = 30, lh = size * 1.4;
-  const c = document.getElementById('c'), ctx = c.getContext('2d');
-  ctx.font = `${size}px "Cipher Write"`;
-  const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2;
-  c.width = Math.ceil(w * 2); c.height = Math.ceil((lines.length * lh + pad * 2) * 2);
-  ctx.scale(2, 2);
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = '#222'; ctx.font = `${size}px "Cipher Write"`; ctx.textBaseline = 'top';
-  lines.forEach((l, i) => ctx.fillText(l, pad, pad + i * lh));
-  const a = document.createElement('a');
-  a.download = 'cipher.png'; a.href = c.toDataURL('image/png'); a.click();
-}
-load();
+$('file').onchange = e => takeFiles(e.target.files);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); takeFiles(e.dataTransfer.files); };
+
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+(async () => {
+  render();
+  if (EMBED) {
+    $('howbuilt').hidden = true;
+    fp = EMBED.fp || '';
+    for (const f of EMBED.fonts) {
+      try { await useFont(b64(f.data), 'this page', { side: f.side, style: f.style, weight: f.weight, italic: f.italic, name: f.name }); }
+      catch (e) { $('err').textContent = `${f.name}: ${e.message}`; }
+    }
+  }
+  if (!$('inp').value) { $('inp').value = $('out').value; render(); }
+})();
 </script>

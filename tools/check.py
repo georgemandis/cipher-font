@@ -1,6 +1,9 @@
 #!/usr/bin/env python
 """Build a pair for a test key and prove, with HarfBuzz, that Write then Read
 is the identity, and that the key is deterministic."""
+import base64
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -42,7 +45,17 @@ def main():
     assert cipher != TEXT
     back = spell(read, cipher)
     assert back == TEXT, back
-    print(f"ok\n    {TEXT}\n    {cipher}\n    {back}")
+    # The demo page is written next to the fonts with both TTFs embedded.
+    page = (out / "index.html").read_text()
+    m = re.search(r"const EMBED = (\{.*?\});\n", page)
+    assert m, "demo page has no embedded fonts"
+    embed = json.loads(m.group(1))
+    assert embed["fp"] == fp
+    by_side = {f["side"]: f for f in embed["fonts"] if f["style"] == "Regular"}
+    assert set(by_side) == {"Write", "Read", "Plain"}, set(by_side)
+    assert base64.b64decode(by_side["Write"]["data"]) == write.read_bytes()
+    assert base64.b64decode(by_side["Read"]["data"]) == read.read_bytes()
+    print(f"ok\n    {TEXT}\n    {cipher}\n    {back}\n    demo: {out / 'index.html'}")
 
 
 if __name__ == "__main__":

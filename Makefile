@@ -10,7 +10,7 @@ fetch:
 	./scripts/fetch-plex.sh
 
 # make build KEY="swordfish"            Regular only
-# make build KEY="swordfish" S="--style Regular --style Bold"
+# make build KEY="swordfish" S="--style Regular --style Bold --style Italic --style BoldItalic"
 build:
 	$(PY) tools/cipher.py --key "$(KEY)" $(S)
 
